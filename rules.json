@@ -1,0 +1,691 @@
+{
+  "meta": {
+    "version": "1.1",
+    "date": "2026-09-06",
+    "verified_against": [
+      "Zebra ZPL II Programming Guide 46469L Rev. 1",
+      "GS1 General Specifications",
+      "GS1 Barcode Syntax Dictionary"
+    ],
+    "changes_in_1_1": [
+      "ST-01: ^XZ = ETX (0x03) CONFIRMED against the guide; the VERIFY BEFORE SHIPPING note is retired.",
+      "ST-02: message corrected. The guide says field data cannot contain the instruction prefixes at all, so the following command cannot 'print as literal text'.",
+      "ST-04: limit is 3072 CHARACTERS not bytes; example replaced with data that actually fires.",
+      "BC-09: invocation-code note corrected against Table 5.20. >4 is SHIFT; >6 is CODE B and >7 is CODE A.",
+      "GS-03: the yymmd0 carve-out now has a primary source, the GS1 Barcode Syntax Dictionary.",
+      "FLD-C128C-ODD-001: the 'auto-selected subset is C' phrasing removed; ZPL uses Subset B unless a Start Code says otherwise.",
+      "LY-01 and LY-04: font metrics resolved from Tables 4.1-4.4, including the baseline (ascent) and intercharacter gap."
+    ],
+    "required_inputs": {
+      "dpi": {
+        "values": [
+          203,
+          300,
+          600
+        ],
+        "why": "Every dot-to-millimetre conversion depends on it. Without it half the rules are guesses."
+      },
+      "profile": {
+        "values": [
+          "gs1_logistic",
+          "gs1_other",
+          "non_gs1"
+        ],
+        "why": "There is no universal minimum barcode size. GS1 has citable numbers; general labels do not."
+      }
+    },
+    "parser": {
+      "stateful": true,
+      "persists_beyond_field": [
+        "^CC",
+        "^CT",
+        "^CD",
+        "^FH",
+        "^BY",
+        "^CF",
+        "^LH",
+        "^FW",
+        "^A@"
+      ],
+      "note": "Several persist beyond the label and beyond the job. A stateless regex linter will be wrong on any real print stream."
+    },
+    "design_rule": "A linter that cries wolf gets switched off. Where a rule cannot be certain, mark it info and say why — never error. Track fire-rate against fix-rate per rule and delete rules that fire and are never acted on.",
+    "note": "Published catalogue. Implementation notes (the \"impl\" field) are not included -- they are guidance for building the engine, not part of the rule. Everything that describes WHAT a rule checks and WHY is here."
+  },
+  "rules": [
+    {
+      "id": "ST-01",
+      "severity": "error",
+      "category": "structure",
+      "needs": [
+        "source"
+      ],
+      "status": "ship",
+      "trigger": "Field commands appear outside any ^XA…^XZ pair, OR a ^XA is encountered while a\nformat is already open (nesting), OR a format is never closed by ^XZ.\n",
+      "message": "The label format is not opened and closed correctly. An unterminated format sits in the printer buffer and nothing prints at all.",
+      "fix": "Open every format with ^XA and close it with ^XZ. Never nest ^XA.",
+      "example": "^XA^FO50,50^A0N,40,40^FDHELLO^FS"
+    },
+    {
+      "id": "ST-02",
+      "severity": "error",
+      "category": "structure",
+      "needs": [
+        "source"
+      ],
+      "status": "ship",
+      "trigger": "A ^FD (or ^FV) is not terminated by ^FS before the next field-defining command (^FO, ^FT, ^FB, ^A, ^B*, ^GB, ^XZ).",
+      "message": "This ^FD is not closed with ^FS, so the field definition is never ended and the command that follows is absorbed into it.",
+      "fix": "End every ^FD with ^FS.",
+      "example": "^XA^FO50,50^FDHELLO^FO50,100^FDWORLD^FS^XZ"
+    },
+    {
+      "id": "ST-03",
+      "severity": "error",
+      "category": "structure",
+      "needs": [
+        "source"
+      ],
+      "status": "ship",
+      "trigger": "A ^FX comment whose text contains ^ or ~, or a ^FX not terminated by ^FS.",
+      "message": "This comment contains a caret. ZPL resumes parsing at it and injects a bogus field into the label.",
+      "fix": "Keep ^ and ~ out of comments, and close every ^FX with ^FS.",
+      "example": "^XA^FXnet ^ gross weight^FS^FO50,50^A0N,30,30^FDX^FS^XZ"
+    },
+    {
+      "id": "ST-04",
+      "severity": "error",
+      "category": "structure",
+      "needs": [
+        "source"
+      ],
+      "status": "ship",
+      "trigger": "^FD field data longer than the documented 3072-character limit.",
+      "message": "This field carries more than the 3072 characters ^FD accepts. The excess is lost.",
+      "fix": "Split the content across several fields.",
+      "example": "^XA^FO50,50^FD@@3073_CHARACTERS@@^FS^XZ"
+    },
+    {
+      "id": "LY-01",
+      "severity": "error",
+      "category": "layout",
+      "needs": [
+        "source",
+        "render"
+      ],
+      "status": "ship",
+      "trigger": "A field's computed extent passes the effective print width.",
+      "message": "This field runs past the right edge of the printable area. ZPL clips it — it never wraps and never scales.",
+      "fix": "Move the field left, shorten the content, or raise ^PW if the printhead allows it.",
+      "example": "^XA^PW406^FO300,50^A0N,50,50^FDLONG TEXT HERE^FS^XZ"
+    },
+    {
+      "id": "LY-02",
+      "severity": "error",
+      "category": "layout",
+      "needs": [
+        "source"
+      ],
+      "status": "ship",
+      "trigger": "Neither ^PW nor ^LL is set anywhere in the format.",
+      "message": "Neither ^PW nor ^LL is set. Both fall back to a value stored in the individual printer, not to a value in the spec — so the same ZPL prints differently on two printers of the same model.",
+      "fix": "Set ^PW and ^LL explicitly in every format.",
+      "example": "^XA^FO50,50^A0N,40,40^FDHELLO^FS^XZ"
+    },
+    {
+      "id": "LY-03",
+      "severity": "error",
+      "category": "layout",
+      "needs": [
+        "source"
+      ],
+      "status": "ship",
+      "trigger": "^LL appearing after the first ^FS in the format.",
+      "message": "This ^LL comes after the first field, where it is documented as having no effect. The label length you intended is not applied.",
+      "fix": "Put ^LL immediately after ^XA.",
+      "example": "^XA^FO50,50^FDX^FS^LL1218^XZ"
+    },
+    {
+      "id": "LY-04",
+      "severity": "error",
+      "category": "layout",
+      "needs": [
+        "source",
+        "render"
+      ],
+      "status": "ship",
+      "trigger": "^FT y-coordinate smaller than the ascent of the active font.",
+      "message": "This text is anchored by its baseline at y={y}, which sits above the font's ascent — the tops of the characters are clipped off the label.",
+      "fix": "Raise the ^FT y-coordinate to at least the font ascent, or use ^FO, which anchors top-left.",
+      "example": "^XA^FT50,10^A0N,50,50^FDCLIPPED^FS^XZ"
+    },
+    {
+      "id": "LY-05",
+      "severity": "error",
+      "category": "layout",
+      "needs": [
+        "source"
+      ],
+      "status": "ship",
+      "trigger": "^LH appearing after the first ^FS in the format.",
+      "message": "This ^LH comes after the first field, where it is documented as having no effect. The home position you intended is not applied.",
+      "fix": "Put ^LH immediately after ^XA.",
+      "example": "^XA^FO50,50^FDX^FS^LH30,30^XZ"
+    },
+    {
+      "id": "LY-06",
+      "severity": "warning",
+      "category": "layout",
+      "needs": [
+        "source"
+      ],
+      "status": "ship",
+      "trigger": "^LH set in one ^XA block and not reset in a following block in the same stream.",
+      "message": "^LH leaks. It stays in effect across labels and across jobs, so every label after this one is offset by the same amount.",
+      "fix": "Set ^LH explicitly in every format, including ^LH0,0 where you want none.",
+      "example": "^XA^LH30,30^FO50,50^FDA^FS^XZ\n^XA^FO50,50^FDB^FS^XZ"
+    },
+    {
+      "id": "BC-01",
+      "severity": "error",
+      "category": "barcode",
+      "needs": [
+        "source",
+        "dpi"
+      ],
+      "status": "ship",
+      "trigger": "A ^BC / ^B3 / ^BE field with no height in the symbology's own h parameter AND no ^BY setting a height in this ^XA block.",
+      "message": "No barcode height set. This prints 10 dots tall — about 1.2 mm at 203 dpi — and will not scan.",
+      "fix": "Set the height in the symbology's h parameter, e.g. ^BCN,254,…, or set ^BY before the field.",
+      "example": "^XA^FO50,50^BCN^FD012345678905^FS^XZ",
+      "why": "ZPL falls back to the power-up ^BY height default of 10 dots. It renders, it looks like a thin black line, and no scanner reads it."
+    },
+    {
+      "id": "STATE-BY-LEAK-001",
+      "severity": "error",
+      "category": "state",
+      "needs": [
+        "source"
+      ],
+      "status": "ship",
+      "trigger": "An ^XA…^XZ block containing ^BC/^B3 with NO ^BY inside that same block, in a stream where an earlier block set ^BY.",
+      "message": "This label relies on a ^BY set by a previous label. Printed on its own, or after a different job, the barcode comes out a different size.",
+      "fix": "Set ^BY explicitly inside every ^XA block that draws a barcode.",
+      "example": "^XA^BY4^FO50,50^BCN,100,Y,N,N^FD123^FS^XZ\n^XA^FO50,50^BCN,100,Y,N,N^FD456^FS^XZ",
+      "why": "Zebra: \"Once a ^BY command is entered into a label format, it stays in effect until another ^BY command is encountered.\" This is the 'only the second label in the batch is broken' bug. Nobody else documents it."
+    },
+    {
+      "id": "BC-02",
+      "severity": "error",
+      "category": "barcode",
+      "needs": [
+        "source",
+        "dpi"
+      ],
+      "status": "ship",
+      "trigger": "Computed symbol width exceeds the width available between the field origin and the effective print width.",
+      "message": "The finished symbol is wider than the space available. The right-hand end is clipped and the symbol will not decode.",
+      "fix": "Reduce ^BY, shorten the data, or move the field left.",
+      "example": "^XA^PW812^BY4^FO600,50^BCN,100,Y,N,N^FD0123456789012^FS^XZ"
+    },
+    {
+      "id": "BC-03",
+      "severity": "error",
+      "category": "barcode",
+      "needs": [
+        "source",
+        "dpi",
+        "profile"
+      ],
+      "status": "ship",
+      "trigger": "Barcode left edge x < 10 × ^BY module width, OR right edge + 10 × module width > effective print width.",
+      "message": "Quiet zone violated — the barcode has no clear margin at the label edge.",
+      "fix": "Move the field inward by at least 10 × the module width, or reduce ^BY.",
+      "example": "^XA^PW812^BY3^FO0,50^BCN,100,Y,N,N^FD012345678905^FS^XZ",
+      "why": "GS1 requires a quiet zone of at least 10 × X-dimension on each side."
+    },
+    {
+      "id": "BC-04",
+      "severity": "error",
+      "category": "barcode",
+      "needs": [
+        "render"
+      ],
+      "status": "ship",
+      "trigger": "Any printed mark (text, ^GB frame, graphic) falls inside the barcode's quiet zone.",
+      "message": "Something is printed inside the barcode's quiet zone. The scanner cannot find the start of the symbol.",
+      "fix": "Move the neighbouring element away, or move the barcode.",
+      "example": "^XA^PW812^BY3^FO100,50^BCN,100,Y,N,N^FD012345678905^FS^FO85,50^GB3,120,3^FS^XZ",
+      "why": "Highest real-world scan-failure yield of any rule in this catalogue. Build the renderer for this one."
+    },
+    {
+      "id": "BC-05",
+      "severity": "error",
+      "category": "barcode",
+      "needs": [
+        "source",
+        "dpi",
+        "profile"
+      ],
+      "status": "ship",
+      "trigger": "Profile is GS1 and the X-dimension implied by ^BY falls outside 0.495 mm – 0.940 mm.",
+      "message": "The bar width is outside the GS1-128 range (0.495 mm to 0.940 mm, 0.495 mm target). At {dpi} dpi that means ^BY {n} or greater.",
+      "fix": "Raise ^BY to at least 4 at 203 dpi, or 6 at 300 dpi.",
+      "example": "^XA^BY2^FO50,50^BCN,254,Y,N,N,D^FD>;>8010001234567890^FS^XZ",
+      "why": "At 203 dpi ^BY2 — the power-up default — and ^BY3 both fail GS1."
+    },
+    {
+      "id": "BC-06",
+      "severity": "error",
+      "category": "barcode",
+      "needs": [
+        "source",
+        "dpi",
+        "profile"
+      ],
+      "status": "ship",
+      "trigger": "Profile is GS1 and GS1-128 symbol height is below 31.75 mm (254 dots at 203 dpi, 375 at 300 dpi).",
+      "message": "This GS1-128 is shorter than the 31.75 mm GS1 requires. It may scan on a handheld and fail at a fixed scanner.",
+      "fix": "Set the height to at least 254 dots at 203 dpi, or 375 at 300 dpi.",
+      "example": "^XA^BY4^FO50,50^BCN,100,Y,N,N,D^FD>;>8010001234567890^FS^XZ"
+    },
+    {
+      "id": "BC-07",
+      "severity": "error",
+      "category": "barcode",
+      "needs": [
+        "source"
+      ],
+      "status": "ship",
+      "trigger": "^BY with module width w = 1 and a ratio between 2.0 and 2.9, on Code 39 or Interleaved 2 of 5.",
+      "message": "At a module width of 1, every ratio from 2.0 to 2.9 prints as 2:1. The ratio you set is silently quantised away.",
+      "fix": "Raise the module width, or set the ratio you actually get.",
+      "example": "^XA^BY1,2.5^FO50,50^B3N,N,100,Y,N^FD123456^FS^XZ"
+    },
+    {
+      "id": "BC-08",
+      "severity": "error",
+      "category": "barcode",
+      "needs": [
+        "source"
+      ],
+      "status": "ship",
+      "trigger": "Code 39 data containing characters outside its 43-character set (0–9, A–Z, - . $ / + % and space), or containing a literal *.",
+      "message": "This character cannot be encoded in Code 39. The symbol will be wrong or will not print.",
+      "fix": "Restrict the data to the Code 39 character set, or switch symbology. The * start/stop characters are generated automatically — do not include them.",
+      "example": "^XA^BY3^FO50,50^B3N,N,100,Y,N^FDitem#42^FS^XZ"
+    },
+    {
+      "id": "BC-09",
+      "severity": "error",
+      "category": "barcode",
+      "needs": [
+        "source"
+      ],
+      "status": "ship",
+      "trigger": "Code 128 data not encodable in the selected subset.",
+      "message": "This data cannot be encoded in the Code 128 subset the label selects.",
+      "fix": "Change the subset invocation, or change the data.",
+      "example": "^XA^BY3^FO50,50^BCN,100,Y,N,N^FD>;ABC123^FS^XZ"
+    },
+    {
+      "id": "BC-10",
+      "severity": "error",
+      "category": "barcode",
+      "needs": [
+        "source"
+      ],
+      "status": "ship",
+      "trigger": "^BC in mode U with field data that is not exactly 19 characters.",
+      "message": "Mode U requires exactly 19 characters. Extra characters are discarded and short data is right-padded with zeros — the barcode scans, and the human-readable line beneath it is wrong.",
+      "fix": "Supply exactly 19 characters.",
+      "example": "^XA^BY3^FO50,50^BCN,100,Y,N,N,U^FD12345^FS^XZ",
+      "why": "Silent data corruption that still scans."
+    },
+    {
+      "id": "BC-11",
+      "severity": "error",
+      "category": "barcode",
+      "needs": [
+        "source"
+      ],
+      "status": "ship",
+      "trigger": "A barcode field with an empty ^FD, or no ^FD at all before ^FS.",
+      "message": "This barcode has no data. You get a blank space where the scan target should be.",
+      "fix": "Supply the field data.",
+      "example": "^XA^BY3^FO50,50^BCN,100,Y,N,N^FD^FS^XZ"
+    },
+    {
+      "id": "BC-12",
+      "severity": "error",
+      "category": "barcode",
+      "needs": [
+        "source"
+      ],
+      "status": "ship",
+      "trigger": "^GB whose border thickness is greater than or equal to its width or its height.",
+      "message": "This ^GB is thicker than it is wide or tall, so it prints as a solid black block — and if it sits beside a barcode it destroys the quiet zone.",
+      "fix": "Reduce the border thickness, or draw the block deliberately.",
+      "example": "^XA^FO50,50^GB20,100,30^FS^XZ"
+    },
+    {
+      "id": "GS-01",
+      "severity": "error",
+      "category": "gs1",
+      "needs": [
+        "source",
+        "profile"
+      ],
+      "status": "ship",
+      "trigger": "AI (01) payload that is not exactly 14 digits, or whose mod-10 check digit is wrong.",
+      "message": "AI (01) GTIN must be exactly 14 digits with a valid check digit.",
+      "fix": "Pad the GTIN to 14 digits and recompute the mod-10 check digit.",
+      "example": "^XA^BY4^FO50,50^BCN,254,Y,N,N,D^FD(01)0001234567890^FS^XZ"
+    },
+    {
+      "id": "GS-02",
+      "severity": "error",
+      "category": "gs1",
+      "needs": [
+        "source",
+        "profile"
+      ],
+      "status": "ship",
+      "trigger": "AI (00) payload that is not exactly 18 digits, or whose check digit is wrong.",
+      "message": "AI (00) SSCC must be exactly 18 digits with a valid check digit.",
+      "fix": "Correct the SSCC length and recompute the check digit.",
+      "example": "^XA^BY4^FO50,50^BCN,254,Y,N,N,D^FD(00)00012345678901234^FS^XZ",
+      "why": "This is the field a distribution centre actually scans on a pallet. Getting it wrong means the pallet is rejected at goods-in."
+    },
+    {
+      "id": "GS-03",
+      "severity": "error",
+      "category": "gs1",
+      "needs": [
+        "source",
+        "profile"
+      ],
+      "status": "ship",
+      "trigger": "AI (17) not matching \\d{2}(0\\d|1[0-2])([0-2]\\d|3[01]) — with DD = 00 EXPLICITLY ALLOWED.\n",
+      "message": "AI (17) is not a valid GS1 date. Expected YYMMDD, where DD may be 00 to mean end of month.",
+      "fix": "Correct the date to YYMMDD.",
+      "example": "^XA^BY4^FO50,50^BCN,254,Y,N,N,D^FD(01)00012345678900(17)261332(10)ABC^FS^XZ"
+    },
+    {
+      "id": "GS-04",
+      "severity": "error",
+      "category": "gs1",
+      "needs": [
+        "source",
+        "profile"
+      ],
+      "status": "ship",
+      "trigger": "A variable-length AI not terminated with FNC1, AND not the last element in the string.",
+      "message": "This variable-length AI is not terminated with FNC1, so the AI that follows it is read as part of its data.",
+      "fix": "Insert FNC1 (>8) after the variable-length element.",
+      "example": "^XA^BY4^FO50,50^BCN,254,Y,N,N,D^FD(01)00012345678900(10)ABC(17)260931^FS^XZ"
+    },
+    {
+      "id": "GS-05",
+      "severity": "error",
+      "category": "gs1",
+      "needs": [
+        "source",
+        "profile"
+      ],
+      "status": "ship",
+      "trigger": "GS1-128 symbol without the mandatory leading FNC1 after the start character.",
+      "message": "This GS1-128 is missing the leading FNC1. Without it the symbol is a plain Code 128 and the scanner will not read the AIs.",
+      "fix": "Add FNC1 (>8) immediately after the subset start code, or use ^BC mode D.",
+      "example": "^XA^BY4^FO50,50^BCN,254,Y,N,N^FD>;010001234567890^FS^XZ"
+    },
+    {
+      "id": "GS-06",
+      "severity": "error",
+      "category": "gs1",
+      "needs": [
+        "source",
+        "profile"
+      ],
+      "status": "ship",
+      "trigger": "GS1-formatted data (parenthesised AIs) in a ^BC field with mode N or mode A.",
+      "message": "The brackets are being encoded into the barcode itself. The scanner returns (01)00012345678905 instead of 0100012345678905 — and it scans, so nothing looks wrong until the receiving system rejects it.",
+      "fix": "Use ^BC mode D, which strips the brackets and inserts the FNC1 characters.",
+      "example": "^XA^BY4^FO50,50^BCN,254,Y,N,N,N^FD(01)00012345678905^FS^XZ",
+      "why": "Silent, and it still scans. Only mode D strips them."
+    },
+    {
+      "id": "GS-07",
+      "severity": "error",
+      "category": "gs1",
+      "needs": [
+        "source",
+        "profile"
+      ],
+      "status": "ship",
+      "trigger": "^BC with e = Y on GS1-formatted data.",
+      "message": "e=Y adds a mod-10 check digit across the whole string. That is not part of GS1-128 and it corrupts the payload.",
+      "fix": "Set e = N on GS1 data.",
+      "example": "^XA^BY4^FO50,50^BCN,254,Y,N,Y,D^FD(01)00012345678905^FS^XZ"
+    },
+    {
+      "id": "DT-01",
+      "severity": "error",
+      "category": "data",
+      "needs": [
+        "source"
+      ],
+      "status": "ship",
+      "trigger": "An unescaped ^ or ~ inside ^FD field data.",
+      "message": "This field contains a caret or tilde in its data. ZPL treats it as the start of a command and the rest of the field is lost.",
+      "fix": "Enable ^FH and write the character as a hex escape — _5E for ^, _7E for ~.",
+      "example": "^XA^FO50,50^A0N,30,30^FDACME ^ SONS^FS^XZ"
+    },
+    {
+      "id": "DT-02",
+      "severity": "error",
+      "category": "data",
+      "needs": [
+        "source"
+      ],
+      "status": "ship",
+      "trigger": "Non-ASCII bytes in ^FD with no ^CI28 (or later) in effect.",
+      "message": "This label contains non-ASCII characters with no ^CI28 set. They print as mojibake.",
+      "fix": "Add ^CI28 after ^XA.",
+      "example": "^XA^FO50,50^A0N,30,30^FDMÜNCHEN^FS^XZ",
+      "why": "Essential for any non-English label."
+    },
+    {
+      "id": "DT-03",
+      "severity": "warning",
+      "category": "data",
+      "needs": [
+        "source",
+        "render"
+      ],
+      "status": "ship",
+      "trigger": "^FB content exceeding the declared maximum number of lines.",
+      "message": "This text block overflows. ^FB does not truncate — Zebra: \"Text exceeding the maximum number of lines overwrites the last line.\" You get an unreadable black smear on the final line.",
+      "fix": "Increase the line count, shorten the text, or reduce the font size.",
+      "example": "^XA^FO50,50^FB400,2,0,L^A0N,30,30^FDone two three four five six seven eight nine ten^FS^XZ"
+    },
+    {
+      "id": "FN-01",
+      "severity": "error",
+      "category": "font",
+      "needs": [
+        "source"
+      ],
+      "status": "ship",
+      "trigger": "^A@ naming a font on R: (or E:, B:, A:) with no ~DU / ~DY / ~DT download for it earlier in the stream.",
+      "message": "This label calls a font that is not downloaded in the stream. If the printer does not already hold it, ZPL falls back silently and the whole layout collapses.",
+      "fix": "Download the font in the stream, or document it as a printer provisioning step.",
+      "example": "^XA^A@N,50,50,R:ARIAL.TTF^FO50,50^FDHELLO^FS^XZ"
+    },
+    {
+      "id": "GR-01",
+      "severity": "error",
+      "category": "graphics",
+      "needs": [
+        "source"
+      ],
+      "status": "ship",
+      "trigger": "^GF where c mod d ≠ 0, or b ≠ c for an ASCII download, or the hex payload length does not match c.",
+      "message": "The graphic's byte count does not match its data. An undercount is the dangerous one — the parser keeps consuming and eats the command that follows.",
+      "fix": "Recompute the ^GF byte counts from the actual bitmap.",
+      "example": "^XA^FO50,50^GFA,100,100,10,ABCDEF^FS^XZ"
+    },
+    {
+      "id": "MD-01",
+      "severity": "warning",
+      "category": "config",
+      "needs": [
+        "source"
+      ],
+      "status": "ship",
+      "trigger": "Any persistent printer-configuration command inside a per-label format: ^MD, ~SD, ^MT, ^MM, ^MN, ^SS, ^PR or ^JUS.",
+      "message": "This label changes a printer setting that outlives the job. On a shared printer the next person's labels come out different, and nobody connects the two.",
+      "fix": "Move printer configuration into a provisioning job that runs once, not into the label format.",
+      "example": "^XA^MD30^FO50,50^A0N,30,30^FDLABEL^FS^XZ"
+    },
+    {
+      "id": "PQ-01",
+      "severity": "warning",
+      "category": "state",
+      "needs": [
+        "source"
+      ],
+      "status": "ship",
+      "trigger": "^PQ with quantity greater than 1 and no ^SN anywhere in the format.",
+      "message": "This format prints {q} copies of an identical label. If they were meant to carry serial numbers, ^SN is missing.",
+      "fix": "Add ^SN for serialised output, or reduce ^PQ to 1.",
+      "example": "^XA^PQ50^FO50,50^A0N,30,30^FDBOX^FS^XZ"
+    },
+    {
+      "id": "FLD-DPI-DESIGN-001",
+      "severity": "error",
+      "category": "portability",
+      "needs": [
+        "source",
+        "dpi"
+      ],
+      "status": "ship",
+      "trigger": "^PW is present and (^PW / selected_dpi) is not within 2% of a standard media width\nin inches (1.25, 2.0, 2.25, 3.0, 4.0, 4.09, 6.0), while (^PW / other_dpi) IS,\nfor some other_dpi in {203, 300, 600}.\n",
+      "message": "This label was written for a {other_dpi} dpi printhead. On the {dpi} dpi printer selected, every dot coordinate covers a smaller distance — the label prints at {ratio}% of its intended size and the barcode's X-dimension drops to {x} mm.",
+      "fix": "Rescale every coordinate, ^BY value and font height by {ratio}, or send this label to a {other_dpi} dpi printer.",
+      "example": "^XA^PW812^LL1218^BY2^FO50,50^BCN,100,Y,N,N^FD012345678905^FS^XZ",
+      "why": "The 'it worked until we changed printers' class. 203 → 300 dpi is a 1.478× shift: content lands at about 68% of intended size. The address block still reads and the border still aligns, so it survives testing — and the barcode intermittently fails at the scanner gate."
+    },
+    {
+      "id": "FLD-C128C-ODD-001",
+      "severity": "error",
+      "category": "barcode",
+      "needs": [
+        "source"
+      ],
+      "status": "ship",
+      "trigger": "A ^BC field whose ^FD invokes Subset C (>; as a Start Code, or >5 within the data), where the digit run handed to Subset C has an odd length.",
+      "message": "Subset C encodes digits in pairs. This payload has an odd number of digits, so the last one is dropped — the barcode prints, scans cleanly, and returns one digit short of the data underneath it.",
+      "fix": "Pad to an even digit count, switch to Subset B (>:), or let ZPL auto-select the subset.",
+      "example": "^XA^BY2^FO55,50^BCN,100,Y,N,N^FD>;1234567890123^FS^XZ",
+      "why": "Cloud Retailer help desk, \"Zebra Label Missing Last Digit and/or Not Scanning All Digits in Barcode\": odd-length codes such as EAN-13 lose the final digit — \"subset C cannot process single digits, it MUST be in a pair.\" A customer-reported production failure, documented by a vendor."
+    },
+    {
+      "id": "FLD-EXTREF-001",
+      "severity": "info",
+      "category": "portability",
+      "needs": [
+        "source"
+      ],
+      "status": "ship",
+      "trigger": "^XG, ^IM or ^IL naming an object on R:, E:, B: or A: with no ~DY, ~DG or ^DF defining that object earlier in the same stream.",
+      "message": "This label depends on {object} already being stored on the printer. On a printer that does not have it — a new unit, a second site, or after a memory wipe — the label prints without it.",
+      "fix": "Download the object in the stream, or document it as a printer provisioning step.",
+      "example": "^XA^FO50,50^XGR:LOGO.GRF,1,1^FS^FO50,200^A0N,40,40^FDACME^FS^XZ"
+    },
+    {
+      "id": "FLD-XG-MAG-001",
+      "severity": "warning",
+      "category": "graphics",
+      "needs": [
+        "source"
+      ],
+      "status": "ship",
+      "trigger": "^XG with a magnification factor mx or my greater than 1.",
+      "message": "^XG magnification resamples a 1-bit image. Diagonals stair-step and solid fills come out grey and mushy. If the image contains a barcode, expect it to stop scanning.",
+      "fix": "Regenerate the .GRF at final printed size and recall it with ^XG…,1,1.",
+      "example": "^XA^FO50,50^XGR:LOGO.GRF,2,2^FS^XZ"
+    },
+    {
+      "id": "FLD-NOBARCODE-001",
+      "severity": "info",
+      "category": "coverage",
+      "needs": [
+        "source"
+      ],
+      "status": "ship",
+      "trigger": "The label contains at least one ^GF or ^XG field above a size threshold and no ^B* barcode command anywhere.",
+      "message": "No ZPL barcode command on this label. If the barcode is inside the image, Labelproof cannot check it — and an image barcode is fixed at the resolution it was generated for, so it will not survive a change of printhead.",
+      "fix": "Draw the barcode with a ^B command so the printer renders it at native resolution.",
+      "example": "^XA^FO50,50^XGR:BARCODE.GRF,1,1^FS^XZ",
+      "why": "Turns 'we found nothing' — the worst possible first experience — into a specific, teachable finding, and flags a genuinely fragile pattern."
+    },
+    {
+      "id": "FLD-PR-SPEED-001",
+      "status": "blocked",
+      "severity": "info",
+      "category": "barcode",
+      "needs": [
+        "source"
+      ],
+      "trigger": "^PR print speed above a threshold on a label carrying a barcode below a module-width threshold.",
+      "message": "(not written — no citable threshold)",
+      "fix": "(not written)",
+      "example": "^XA^PR6^BY2^FO50,50^BCN,100,Y,N,N^FD012345678905^FS^XZ",
+      "blocked_because": "Plausible and widely repeated, but Zebra's ^PR documentation page returned HTTP 406 on every attempt. No primary source, therefore no threshold, therefore not a rule. Re-confirmed 2026-09-06: docs.zebra.com still returns 406 to automated requests."
+    },
+    {
+      "id": "FLD-EDGE-TOLERANCE-001",
+      "status": "blocked",
+      "severity": "info",
+      "category": "layout",
+      "needs": [
+        "source",
+        "dpi"
+      ],
+      "trigger": "Printed content within N mm of the physical media edge.",
+      "message": "(not written — no citable tolerance)",
+      "fix": "(not written)",
+      "example": "^XA^PW812^FO4,4^A0N,20,20^FDEDGE^FS^XZ",
+      "blocked_because": "Real failure mode — die-cut tolerance means content within roughly a millimetre of the edge lands on the edge on some rolls — but no citable tolerance figure was found. Without a number it is a hunch, and Part 1 says a hunch is not a rule."
+    },
+    {
+      "id": "FLD-MT-MISMATCH-001",
+      "status": "blocked",
+      "severity": "info",
+      "category": "config",
+      "needs": [
+        "source"
+      ],
+      "trigger": "^MT selecting thermal transfer on direct-thermal media, or the reverse.",
+      "message": "(not written)",
+      "fix": "(not written)",
+      "example": "^XA^MTT^FO50,50^A0N,30,30^FDLABEL^FS^XZ",
+      "blocked_because": "Zebra's ^MT documentation page returned HTTP 406. Currently covered in its persistent-configuration aspect by MD-01; as a media-mismatch rule it needs the documentation and a media input the linter does not have."
+    }
+  ],
+  "out_of_scope": [
+    {
+      "subject": "ISO/IEC 15416 print-quality grading",
+      "reason": "It grades a physical printed symbol by reflectance measurement with a conforming verifier. No amount of ZPL source or rasterised output produces a 15416 grade. Cite it only as the downstream acceptance test the linter pre-empts. NEVER claim to produce it."
+    },
+    {
+      "subject": "Bitmap font requested at a non-integer multiple of its base matrix",
+      "reason": "Zebra does not document the rounding direction. The guide shows ^AD,54 and ^AD,52 giving the same result, which establishes that magnification is an integer multiple but not which way a non-multiple rounds. Detect the non-multiple and floor it, which yields a lower bound; do not predict the exact number."
+    },
+    {
+      "subject": "Intent-based checks",
+      "reason": "'^LH shifting fields unexpectedly' and '^PQ left at an unintended value' are questions of intent, which a linter cannot know. They survive here only as the mechanical checks LY-05, LY-06 and PQ-01."
+    }
+  ]
+}
