@@ -57,7 +57,14 @@ Nothing to install; it is one JSON file. It is also served live at
 `https://labelproof.dev/api/rules`, and each rule has a page at
 `https://labelproof.dev/rules/{id}` with a runnable example.
 
-Licensed **CC BY 4.0** — use it, embed it, build on it; please credit Labelproof.
+Licensed **Apache-2.0** — use it, embed it, build on it commercially. Keep the `NOTICE` file
+with it and you have met the attribution requirement.
+
+Apache rather than a Creative Commons licence deliberately. This is a JSON file people will
+embed in software, and a content licence is awkward there: it is unfamiliar to the corporate
+policy checks a vendor will run it through, and attribution inside a compiled binary is not a
+question CC BY answers cleanly. Apache-2.0 is understood everywhere, is what the GS1 Barcode
+Syntax Dictionary itself uses, and still requires that credit travels with the file.
 
 If you find a rule that is wrong, or one that is missing because you have watched it fail in a
 warehouse, open an issue. Field evidence is the only thing that gets a new rule in.

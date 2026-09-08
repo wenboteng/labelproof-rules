@@ -1,0 +1,16 @@
+Labelproof rule catalogue
+Copyright 2026 Labelproof — https://labelproof.dev
+
+Licensed under the Apache License, Version 2.0 (the "License"); you may not use
+this file except in compliance with the License. You may obtain a copy of the
+License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+The rules are drawn from the Zebra ZPL II Programming Guide, the GS1 General
+Specifications, and the GS1 Barcode Syntax Dictionary (Apache-2.0). Those
+documents remain the property of their respective owners; what is licensed here
+is this catalogue — the rule set, its wording, and the examples.
+
+ZPL and Zebra are trademarks of Zebra Technologies Corporation. Their use here
+is descriptive and does not imply endorsement.
